@@ -30,9 +30,21 @@ else
   YT_INPUT=(-a list.txt)
 fi
 
+# YouTube may refuse with "Sign in to confirm you're not a bot" when it
+# distrusts this IP address. Cookies from a signed-in session get past that
+# check (see README). yt-dlp rewrites the file with the session's latest
+# cookies after each run, even if YouTube signed the session out. While
+# signed in, pace requests as yt-dlp recommends so the account is less likely
+# to be blocked.
+COOKIES_FILE="$SCRIPT_DIR/cookies.txt"
+AUTH_ARGS=()
+if [ -f "$COOKIES_FILE" ]; then
+  AUTH_ARGS=(--cookies "$COOKIES_FILE" -t sleep)
+fi
+
+status=0
 yt-dlp \
-  --js-runtimes node \
-  --remote-components ejs:github \
+  "${AUTH_ARGS[@]}" \
   -f "$FORMAT" \
   --format-sort 'lang,vcodec:h264,acodec:aac,hdr:sdr' \
   --merge-output-format mp4 \
@@ -40,6 +52,15 @@ yt-dlp \
   --exec 'after_move:python3 "$YTDLP_IPHONE_HELPER" %(filepath)q' \
   --max-filesize 500M \
   -o "ytdlp_%(channel_id)s_%(id)s.%(ext)s" \
-  "${YT_INPUT[@]}"
+  "${YT_INPUT[@]}" || status=$?
+
+if [ "$status" -ne 0 ]; then
+  if [ -f "$COOKIES_FILE" ]; then
+    echo "If YouTube still asked you to confirm you're not a bot, cookies.txt may be signed out: export it again. See \"YouTube bot check\" in README.md." >&2
+  else
+    echo "If YouTube asked you to confirm you're not a bot, save YouTube cookies as cookies.txt next to download.sh. See \"YouTube bot check\" in README.md." >&2
+  fi
+  exit "$status"
+fi
 
 rm -rf ytdlp_*.part

@@ -31,12 +31,12 @@ $DOCKER run --rm --init \
   -w /work \
   python:3 \
   bash -c '
-    apt-get update -y && apt-get install -y --no-install-recommends ffmpeg nodejs
+    apt-get update -y && apt-get install -y --no-install-recommends ffmpeg
     groupadd -g "$HOST_GID" hostuser 2>/dev/null
     useradd -u "$HOST_UID" -g "$HOST_GID" -d /work -s /bin/bash hostuser 2>/dev/null
     runuser -u hostuser -- bash -c "
       export HOME=/work PATH=/work/.local/bin:\$PATH
-      pip install -U yt-dlp
+      pip install -U \"yt-dlp[default,deno]\"
       bash ./download.sh \"\$@\"
     " _ "$@"
   ' _ "${URLS[@]}"

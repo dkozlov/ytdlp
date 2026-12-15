@@ -69,6 +69,44 @@ python3 iphone_compatible.py input.mp4 output_iphone.mp4
 Omit the output path to replace an MP4 in place after a successful conversion.
 Existing files at a separate output path are never overwritten.
 
+### YouTube bot check
+
+YouTube sometimes stops a download with "Sign in to confirm you're not a bot".
+It does this when it distrusts your IP address, often after many downloads,
+and the block may clear on its own after a while. To get past it, give yt-dlp
+the cookies of a signed-in YouTube session:
+
+1. Open a private (incognito) browser window and sign in to YouTube.
+2. In the same tab, go to `https://www.youtube.com/robots.txt`. Keep this the
+   only private tab.
+3. Export the `youtube.com` cookies in Netscape format with a cookies.txt
+   browser extension. Save them as `cookies.txt` next to `download.sh`.
+   Browsers don't run extensions in private windows by default: allow it
+   first (Chrome: the extension's Details, Allow in Incognito; Firefox: the
+   extension's Manage page, Run in Private Windows).
+4. Close the private window. Otherwise YouTube soon replaces the cookies you
+   exported.
+5. Run `chmod 600 cookies.txt`, then run `./run.sh` again.
+
+`cookies.txt` signs in as your account, so don't share it; `.gitignore`
+keeps it out of Git. yt-dlp rewrites it after every run with the session's
+latest cookies, so keep it writable. Export the cookies again if yt-dlp warns
+that they are no longer valid, or if the bot check comes back while
+`cookies.txt` exists: YouTube may have signed the session out. If yt-dlp
+reports `invalid Netscape format cookies file` or `skipping cookie file
+entry`, the message contains your cookie values, so don't paste it anywhere;
+export `cookies.txt` again instead. (`--cookies-from-browser` doesn't work
+here, because downloads run inside Docker without your browser.)
+
+While `cookies.txt` exists, downloads are slower: yt-dlp's `-t sleep` preset
+pauses between requests and waits 10–20 seconds before each stream it
+downloads. That is twice per video when video and audio are downloaded
+separately. YouTube can block an account used with yt-dlp, temporarily or
+permanently, and this pacing lowers that risk. Consider a separate account.
+See yt-dlp's
+[cookie export guide](https://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies)
+and [FAQ](https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp).
+
 ### Upload to FTP
 
 ```bash
@@ -81,7 +119,7 @@ Defaults: `192.168.1.119:2121`, user `asdf`. Uploads all `ytdlp_*` files into a 
 
 | Script | Purpose |
 |---|---|
-| `run.sh` | Runs the download inside a Docker container with ffmpeg and yt-dlp |
-| `download.sh` | Invoked inside the container; calls yt-dlp with format/size constraints |
+| `run.sh` | Runs the download inside a Docker container with ffmpeg, yt-dlp, and Deno (the JavaScript runtime yt-dlp needs for YouTube) |
+| `download.sh` | Invoked inside the container; calls yt-dlp with format/size constraints, using `cookies.txt` if present |
 | `iphone_compatible.py` | Checks codecs and converts incompatible streams for iPhone playback |
 | `upload.sh` | Uploads downloaded files to an FTP server |
