@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-set -euxo pipefail
+set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 # Pass the helper path through the environment so the shell hook can quote it safely.
@@ -24,43 +24,70 @@ format_choices() {
 
 FORMAT="$(format_choices '[format_note~="(?i)\boriginal\b"]')/$(format_choices)"
 
-if [ $# -gt 0 ]; then
-  YT_INPUT=("$@")
+# Keep the two cookie sources mutually exclusive. Combining them would
+# export the whole browser cookie jar to disk. Pace signed-in downloads.
+COOKIES_FILE="$SCRIPT_DIR/cookies.txt"
+AUTH_ARGS=()
+if [[ -n ${YTDLP_COOKIES_FROM_BROWSER:-} ]]; then
+  AUTH_ARGS=(--ignore-config --cookies-from-browser "$YTDLP_COOKIES_FROM_BROWSER" -t sleep)
+elif [[ -f "$COOKIES_FILE" ]]; then
+  AUTH_ARGS=(--cookies "$COOKIES_FILE" -t sleep)
+fi
+
+if (( $# )); then
+  YT_INPUT=(-- "$@")
 else
   YT_INPUT=(-a list.txt)
 fi
 
-# YouTube may refuse with "Sign in to confirm you're not a bot" when it
-# distrusts this IP address. Cookies from a signed-in session get past that
-# check (see README). yt-dlp rewrites the file with the session's latest
-# cookies after each run, even if YouTube signed the session out. While
-# signed in, pace requests as yt-dlp recommends so the account is less likely
-# to be blocked.
-COOKIES_FILE="$SCRIPT_DIR/cookies.txt"
-AUTH_ARGS=()
-if [ -f "$COOKIES_FILE" ]; then
-  AUTH_ARGS=(--cookies "$COOKIES_FILE" -t sleep)
-fi
+download() {
+  yt-dlp \
+    "${AUTH_ARGS[@]}" \
+    -f "$FORMAT" \
+    --format-sort 'lang,vcodec:h264,acodec:aac,hdr:sdr' \
+    --merge-output-format mp4 \
+    --remux-video mp4 \
+    --exec 'after_move:python3 "$YTDLP_IPHONE_HELPER" %(filepath)q' \
+    --max-filesize 500M \
+    -o "ytdlp_%(channel_id)s_%(id)s.%(ext)s" \
+    "${YT_INPUT[@]}"
+}
 
-status=0
-yt-dlp \
-  "${AUTH_ARGS[@]}" \
-  -f "$FORMAT" \
-  --format-sort 'lang,vcodec:h264,acodec:aac,hdr:sdr' \
-  --merge-output-format mp4 \
-  --remux-video mp4 \
-  --exec 'after_move:python3 "$YTDLP_IPHONE_HELPER" %(filepath)q' \
-  --max-filesize 500M \
-  -o "ytdlp_%(channel_id)s_%(id)s.%(ext)s" \
-  "${YT_INPUT[@]}" || status=$?
+# Forward diagnostics without saving potentially sensitive output to a log.
+report_errors() {
+  local line
+  while IFS= read -r line || [[ -n $line ]]; do
+    printf '%s\n' "$line" >&2
+    if [[ $line == *"[youtube]"*"Sign in to confirm you"*"not a bot"* ]]; then
+      echo bot
+    fi
+  done
+}
 
-if [ "$status" -ne 0 ]; then
-  if [ -f "$COOKIES_FILE" ]; then
-    echo "If YouTube still asked you to confirm you're not a bot, cookies.txt may be signed out: export it again. See \"YouTube bot check\" in README.md." >&2
-  else
-    echo "If YouTube asked you to confirm you're not a bot, save YouTube cookies as cookies.txt next to download.sh. See \"YouTube bot check\" in README.md." >&2
+# A temporary guest block may clear. Never replay a batch, playlist or
+# signed-in request.
+single_video='^https?://(youtu\.be/|(www\.|m\.|music\.)?youtube\.com/(watch\?|shorts/|live/|embed/))'
+for attempt in 1 2; do
+  # Keep download progress on stdout (fd 3) and capture only the bot marker.
+  { bot_check=$(download 2>&1 >&3 | report_errors); } 3>&1 && break
+  status=$?
+  if [[ -z $bot_check ]]; then
+    exit "$status"
   fi
-  exit "$status"
-fi
 
-rm -rf ytdlp_*.part
+  if [[ -n ${YTDLP_COOKIES_FROM_BROWSER:-} ]]; then
+    echo "Check that the selected browser profile is signed in to YouTube, or try a fresh cookies.txt export." >&2
+  elif (( ${#AUTH_ARGS[@]} )); then
+    echo "Refresh cookies.txt or retry with ./run.sh --cookies-from-browser chrome URL using a signed-in profile." >&2
+  elif [[ $attempt == 1 && $# == 1 && $1 =~ $single_video && $1 != *list=* ]]; then
+    echo "YouTube requested sign-in. Waiting 60 seconds before one anonymous retry." >&2
+    sleep 60
+    continue
+  else
+    echo "Sign in to YouTube and retry with ./run.sh --cookies-from-browser chrome URL (replace chrome with your browser), or export cookies.txt for Docker." >&2
+  fi
+  echo 'See "YouTube bot check" in README.md.' >&2
+  exit "$status"
+done
+
+rm -f -- ytdlp_*.part

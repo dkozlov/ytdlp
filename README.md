@@ -1,10 +1,11 @@
 # ytdlp
 
-Download videos with [yt-dlp](https://github.com/yt-dlp/yt-dlp) inside Docker and optionally upload them to an FTP server.
+Download videos with [yt-dlp](https://github.com/yt-dlp/yt-dlp) and optionally upload them to an FTP server. Downloads run in Docker by default.
 
 ## Prerequisites
 
-- Docker (auto-installed by `run.sh` if missing)
+- Docker (auto-installed by `run.sh` if missing) for the default workflow
+- For [browser sign-in](#youtube-bot-check), Python 3, ffmpeg and ffprobe on the host
 
 ## Usage
 
@@ -71,10 +72,42 @@ Existing files at a separate output path are never overwritten.
 
 ### YouTube bot check
 
-YouTube sometimes stops a download with "Sign in to confirm you're not a bot".
-It does this when it distrusts your IP address, often after many downloads,
-and the block may clear on its own after a while. To get past it, give yt-dlp
-the cookies of a signed-in YouTube session:
+If YouTube says "Sign in to confirm you're not a bot", it has stopped the
+request before format selection. For a single anonymous YouTube video URL,
+the script waits 60 seconds and retries once. It skips the retry for
+playlists, batches, `list.txt` and signed-in downloads.
+
+If the check persists, try again later or use a signed-in session. YouTube
+can temporarily or permanently block accounts used with yt-dlp. Consider a
+separate account and use it only when needed.
+
+#### Use a browser on this computer
+
+Sign in to YouTube in a regular browser window and retry with that browser.
+
+```bash
+./run.sh --cookies-from-browser chrome 'https://youtu.be/VIDEO_ID'
+```
+
+Replace `chrome` with your browser, such as `firefox`, or specify a profile
+like `'chrome:Profile 1'`. Omit the URL to read `list.txt`. The same format,
+size and iPhone playback settings apply.
+
+This option runs yt-dlp on the host so it can access your browser and OS
+keyring. It ignores yt-dlp configuration files and `cookies.txt` to avoid
+exporting the browser's cookies. Only use it with URLs you trust. If YouTube
+still asks you to sign in, check the selected profile or try the Docker
+method below.
+
+If `yt-dlp` is on your PATH, use a current version with Deno and the required
+[YouTube dependencies](https://github.com/yt-dlp/yt-dlp/wiki/EJS). Otherwise
+`run.sh` installs and updates yt-dlp, Deno and keyring support in a cached
+Python virtual environment. This requires Python 3.11 or newer with `venv`.
+
+#### Use a cookies file with Docker
+
+To keep downloading in Docker, export a YouTube session on a computer with a
+browser.
 
 1. Open a private (incognito) browser window and sign in to YouTube.
 2. In the same tab, go to `https://www.youtube.com/robots.txt`. Keep this the
@@ -94,15 +127,12 @@ latest cookies, so keep it writable. Export the cookies again if yt-dlp warns
 that they are no longer valid, or if the bot check comes back while
 `cookies.txt` exists: YouTube may have signed the session out. If yt-dlp
 reports `invalid Netscape format cookies file` or `skipping cookie file
-entry`, the message contains your cookie values, so don't paste it anywhere;
-export `cookies.txt` again instead. (`--cookies-from-browser` doesn't work
-here, because downloads run inside Docker without your browser.)
+entry`, the message can contain cookie values. Keep the message private
+and export `cookies.txt` again.
 
-While `cookies.txt` exists, downloads are slower: yt-dlp's `-t sleep` preset
-pauses between requests and waits 10–20 seconds before each stream it
-downloads. That is twice per video when video and audio are downloaded
-separately. YouTube can block an account used with yt-dlp, temporarily or
-permanently, and this pacing lowers that risk. Consider a separate account.
+Both sign-in methods use yt-dlp's `-t sleep` preset to pause between
+requests and wait 10–20 seconds before downloading each stream. Video and
+audio downloaded separately each incur this delay.
 See yt-dlp's
 [cookie export guide](https://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies)
 and [FAQ](https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp).
@@ -119,7 +149,7 @@ Defaults: `192.168.1.119:2121`, user `asdf`. Uploads all `ytdlp_*` files into a 
 
 | Script | Purpose |
 |---|---|
-| `run.sh` | Runs the download inside a Docker container with ffmpeg, yt-dlp, and Deno (the JavaScript runtime yt-dlp needs for YouTube) |
-| `download.sh` | Invoked inside the container; calls yt-dlp with format/size constraints, using `cookies.txt` if present |
+| `run.sh` | Runs the download in Docker or on the host for browser sign-in |
+| `download.sh` | Calls yt-dlp with the selected authentication, format and size settings |
 | `iphone_compatible.py` | Checks codecs and converts incompatible streams for iPhone playback |
 | `upload.sh` | Uploads downloaded files to an FTP server |
