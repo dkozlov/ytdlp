@@ -72,10 +72,12 @@ Existing files at a separate output path are never overwritten.
 
 ### YouTube bot check
 
-If YouTube says "Sign in to confirm you're not a bot", it has stopped the
-request before format selection. For a single anonymous YouTube video URL,
-the script waits 60 seconds and retries once. It skips the retry for
-playlists, batches, `list.txt` and signed-in downloads.
+For a single anonymous YouTube video URL, the script asks yt-dlp to check
+the embedded player alongside its default players. Sometimes the embedded
+player can play a public video even when the others ask for sign-in.
+If YouTube still says "Sign in to confirm you're not a bot", the script
+waits 60 seconds and retries once. Playlists, batches, `list.txt` and
+signed-in downloads use the default players without a retry.
 
 If the check persists, try again later or use a signed-in session. YouTube
 can temporarily or permanently block accounts used with yt-dlp. Consider a

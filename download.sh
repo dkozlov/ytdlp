@@ -34,6 +34,16 @@ elif [[ -f "$COOKIES_FILE" ]]; then
   AUTH_ARGS=(--cookies "$COOKIES_FILE" -t sleep)
 fi
 
+# A public embed can still play when the default players ask guests to sign in.
+# Limit the extra requests and the one retry to a single anonymous YouTube video.
+single_video='^https?://(youtu\.be/|(www\.|m\.|music\.)?youtube\.com/(watch\?|shorts/|live/|embed/))'
+PLAYER_ARGS=()
+retry_guest=false
+if [[ ${#AUTH_ARGS[@]} == 0 && $# == 1 && $1 =~ $single_video && $1 != *list=* ]]; then
+  PLAYER_ARGS=(--extractor-args 'youtube:player_client=default,web_embedded')
+  retry_guest=true
+fi
+
 if (( $# )); then
   YT_INPUT=(-- "$@")
 else
@@ -43,6 +53,7 @@ fi
 download() {
   yt-dlp \
     "${AUTH_ARGS[@]}" \
+    "${PLAYER_ARGS[@]}" \
     -f "$FORMAT" \
     --format-sort 'lang,vcodec:h264,acodec:aac,hdr:sdr' \
     --merge-output-format mp4 \
@@ -64,9 +75,6 @@ report_errors() {
   done
 }
 
-# A temporary guest block may clear. Never replay a batch, playlist or
-# signed-in request.
-single_video='^https?://(youtu\.be/|(www\.|m\.|music\.)?youtube\.com/(watch\?|shorts/|live/|embed/))'
 for attempt in 1 2; do
   # Keep download progress on stdout (fd 3) and capture only the bot marker.
   { bot_check=$(download 2>&1 >&3 | report_errors); } 3>&1 && break
@@ -79,7 +87,7 @@ for attempt in 1 2; do
     echo "Check that the selected browser profile is signed in to YouTube, or try a fresh cookies.txt export." >&2
   elif (( ${#AUTH_ARGS[@]} )); then
     echo "Refresh cookies.txt or retry with ./run.sh --cookies-from-browser chrome URL using a signed-in profile." >&2
-  elif [[ $attempt == 1 && $# == 1 && $1 =~ $single_video && $1 != *list=* ]]; then
+  elif [[ $attempt == 1 && $retry_guest == true ]]; then
     echo "YouTube requested sign-in. Waiting 60 seconds before one anonymous retry." >&2
     sleep 60
     continue

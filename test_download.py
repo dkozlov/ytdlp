@@ -95,12 +95,24 @@ class DownloadTests(unittest.TestCase):
         args = self.arguments(URL, script="download.sh")
         self.assertEqual(args[args.index("--cookies") + 1], str(cookies))
         self.assertNotIn("--cookies-from-browser", args)
+        self.assertNotIn("--extractor-args", args)
         self.assertEqual(args[args.index("-t") + 1], "sleep")
 
-    def test_anonymous(self):
-        args = self.arguments(URL, script="download.sh")
+    def test_anonymous_share_link_includes_embedded_player(self):
+        url = URL + "?is=share_token"
+        args = self.arguments(url, script="download.sh")
         self.assertNotIn("--cookies", args)
         self.assertNotIn("--cookies-from-browser", args)
+        self.assertEqual(args[args.index("--extractor-args") + 1],
+                         "youtube:player_client=default,web_embedded")
+        self.assertEqual(args[-2:], ["--", url])
+
+    def test_extra_player_only_for_single_anonymous_youtube_video(self):
+        for urls in [(), (URL, URL), (URL + "?list=foo",), ("https://example.org/video",)]:
+            with self.subTest(urls=urls):
+                self.assertNotIn("--extractor-args", self.arguments(*urls, script="download.sh"))
+        args = self.arguments("--cookies-from-browser", "chrome", URL)
+        self.assertNotIn("--extractor-args", args)
 
     def test_temporary_bot_check(self):
         (self.directory / "succeed-on-retry").touch()
